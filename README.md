@@ -25,8 +25,9 @@ Field notes, hardware findings, and a post-flash setup script for running [`akba
 | Wi-Fi (WCN3620) | Working | AP + STA, WPA2 |
 | Bluetooth 4.1 (`hci0` SMD) | Working | Unlike `uz801 v3`, **UFI103S v03 has a working BT antenna** (BlueZ 5.83, scans nearby devices at `-70 dBm`) |
 | USB Gadget (NCM + ACM) | Working | `1d6b:0104` |
-| Asterisk / PJSIP server | Working | Local SIP accounts `100` / `101` (UDP `5060`); MicroSIP registers cleanly |
-| VoLTE / cellular voice | Blocked | Only `Gen_3GPP` MCFG profile (`0x2010808`) is present in PDC and `Mode preference` is locked to `lte`; `mmcli` call start fails with `QMI protocol error (90): 'IncompatibleState'` |
+| Asterisk / PJSIP + cellular voice | Working | Incoming & outgoing calls work end-to-end with audio via MicroSIP (`100` / `101`, UDP `5060`) over CSFB (LTE → UMTS → LTE) |
+| Sound card (`msm8916-voice`) | Working | Enabled by patching `msm8916-ufi-voice.dtsi` into the `boot.img` DTB (`apr` + `sound@7702000` + `bt-sco-codec`) |
+| Native VoLTE (IMS) | Partial | With `eu/ee/commerci` (`ims_hybrid_enable=1`) active in PDC, modem connects to `imsdcm` (`msg 0x23`), but does not send `0x20` yet (`ims: not-registered`) |
 | `sim-hotplug` | Disabled | Reports `no sim_hotplug line on this board` under the `uz801-v3` DTS |
 | `lcd-control` | Disabled | No LCD on this board |
 
@@ -36,7 +37,9 @@ Field notes, hardware findings, and a post-flash setup script for running [`akba
    - `QMI protocol error (81): Couldn't modify profile: DS profile error: invalid-parameter-length`
    - `Cannot change modes: only one combination supported`
 2. **`modem-bearer-watchdog`** repeatedly dropped the QMI port right after `wwan0` came up (`Cannot read from istream: connection broken`, `wwan0qmi0 no longer controllable, reprobing`, `wwan wwan0: port wwan0at0 disconnected`), with no `qcom-q6v5-mss` SSR crashes in `dmesg`.
-3. **`imsdcm` / `ims-profile-watch`** loop with `no IMS connection` and `client gone` log spam when IMS cannot register on `Gen_3GPP`.
+3. **`ims-profile-setup`** skips setting `IMCN=1` (TLV `0x22=01`) and `PCSCF-via-PCO=1` (TLV `0x1f=01`) when an `ims` 3GPP WDS profile already exists.
+4. **Cellular calls & `IncompatibleState` on `Gen_3GPP`:** the stock active `Gen_3GPP` MCFG profile lacks `/nv/item_files/ims/ims_hybrid_enable` and locks `Mode preference` to `lte`. Extracting the signed `image/modem_pr/mcfg/configs/mcfg_sw/generic/eu/ee/commerci/mcfg_sw.mbn` (`Commercial`, `0x2012203`, from the unit's own `modem.bin`) and activating it via PDC unlocks `cdma-1x, cdma-1xevdo, gsm, umts, lte`, enables hybrid IMS (`imsdcm` starts receiving `msg 0x23`), and fixes CSFB calls immediately.
+5. **No sound card (`voicectl: no msm8916 sound card`):** the `yiming-uz801v3` `boot.img` DTB leaves `apr` and `sound@7702000` disabled (it does not include `msm8916-ufi-voice.dtsi`). All `q6voice` kernel modules are already installed and loaded; patching the DTB to include `msm8916-ufi-voice.dtsi` brings up `0 [msm8916voice]` and `/dev/snd/pcmC0D0..2` so `voicebridge` bridges call audio cleanly to Asterisk/SIP.
 
 ## Quick Post-Flash Setup
 
